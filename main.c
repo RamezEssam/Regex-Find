@@ -16,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <ctype.h>
  
 #define TOKEN_OPEN_PAREN '('
 #define TOKEN_CLOSE_PAREN ')'
@@ -422,9 +423,15 @@ int regex_match(State *matcher, char *input)
 	return 0;
 }
 
+void to_lowercase(char *s) {
+    for (; *s; ++s) {
+        *s = (char)tolower((unsigned char)*s);
+    }
+}
+
 #ifdef WIN32
 #include <windows.h>
-int match_files(const char *path, State *matcher)
+int match_files(const char *path, State *matcher, int case_insensitive)
 {
     WIN32_FIND_DATA fd;
     char search[MAX_PATH];
@@ -442,10 +449,11 @@ int match_files(const char *path, State *matcher)
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 		{
-            match_files(full, matcher);
+            match_files(full, matcher, case_insensitive);
 		}
         else
 		{
+			if(case_insensitive) to_lowercase(fd.cFileName);
 			if(regex_match(matcher, fd.cFileName))
 			{
 				printf("%s\\%s\n", path, fd.cFileName);
@@ -458,10 +466,10 @@ int match_files(const char *path, State *matcher)
 }
 
 #else
-int match_files(const char *path, State *matcher)
+int match_files(const char *path, State *matcher, int case_insensitive)
 {
     DIR *dir = opendir(path);
-    if (!dir) return;
+    if (!dir) return 1;
 
     struct dirent *entry;
     char fullpath[4096];
@@ -481,9 +489,11 @@ int match_files(const char *path, State *matcher)
         if (S_ISDIR(st.st_mode)) 
 		{
             // Recurse into subdirectory
-            match_files(fullpath, matcher);
+            match_files(fullpath, matcher, case_insensitive);
         } else if (S_ISREG(st.st_mode)) 
 		{
+			if(case_insensitive) to_lowercase(entry->d_name);
+			
 			if(regex_match(matcher, entry->d_name))
 			{
 				printf("%s\\%s\n", path, entry->d_name);
@@ -502,10 +512,27 @@ int
 main(int argc, char **argv)
 {
 	
+	int case_insensitive = 0;
+	
 	if(argc < 3)
 	{
-		fprintf(stderr, "usage: regex <regexp> <folder-to-search>\n");
+		fprintf(stderr, "usage: regex <regexp>  <folder-to-search> [-i]\n");
 		return 1;
+	}
+	
+
+	
+	if(argc == 4) 
+	{
+		if(strcmp(argv[3], "-i") != 0)
+		{
+			fprintf(stderr, "usage: regex <regexp> <folder-to-search> [-i]\n");
+			return 1;
+		}
+		
+		to_lowercase(argv[1]);
+		case_insensitive = 1;
+		
 	}
 	
 	State *matcher = regex_init(argv[1]);
@@ -515,8 +542,10 @@ main(int argc, char **argv)
 		return 1;
 	}
 	
-	int res = match_files(argv[2], matcher);
+	int res = match_files(argv[2], matcher, case_insensitive);
+	
 	return res;
+	
 }
 
 /*
